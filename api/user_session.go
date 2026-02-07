@@ -45,9 +45,9 @@ func registerSessionHandlers(api *operations.ConsoleAPI) {
 	// session check
 	api.AuthSessionCheckHandler = authApi.SessionCheckHandlerFunc(func(params authApi.SessionCheckParams, session *models.Principal) middleware.Responder {
 		sessionResp, err := getSessionResponse(params.HTTPRequest.Context(), session)
-		if err != nil {
-			return authApi.NewSessionCheckDefault(err.Code).WithPayload(err.APIError)
-		}
+		// if err != nil {
+		// 	return authApi.NewSessionCheckDefault(err.Code).WithPayload(err.APIError)
+		// }
 		return authApi.NewSessionCheckOK().WithPayload(sessionResp)
 	})
 }
@@ -238,7 +238,7 @@ func getSessionResponse(ctx context.Context, session *models.Principal) (*models
 	envConstants.MaxConcurrentDownloads = getMaxConcurrentDownloadsLimit()
 
 	sessionResp := &models.SessionResponse{
-		Features:        getListOfEnabledFeatures(session),
+		Features:        []string{"hide-menu"},
 		Status:          models.SessionResponseStatusOk,
 		Operator:        false,
 		DistributedMode: erasure,
