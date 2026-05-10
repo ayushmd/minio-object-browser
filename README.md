@@ -1,3 +1,14 @@
+# 🚧 WARNING 🚧
+> This project is a modified fork/derivative of the MinIO Object Browser project,
+> originally licensed under the GNU AGPL v3.
+>
+> The original upstream repository has since been removed/unavailable, but this
+> repository continues to use and distribute the code under the terms of the
+> AGPL license that applied at the time the source was obtained.
+>
+> Modifications have been made to the original codebase.
+>
+> A copy of the AGPL v3 license is included in this repository.
 # MinIO Console
 
 ![build](https://github.com/minio/object-browser/actions/workflows/jobs.yaml/badge.svg) ![license](https://img.shields.io/badge/license-AGPL%20V3-blue)
