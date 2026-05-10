@@ -85,11 +85,23 @@ func configureFlags(api *operations.ConsoleAPI) {
 func configureAPI(api *operations.ConsoleAPI) http.Handler {
 	// Applies when the "x-token" header is set
 	api.KeyAuth = func(token string, _ []string) (*models.Principal, error) {
-		// we are validating the session token by decrypting the claims inside, if the operation succeed that means the jwt
-		// was generated and signed by us in the first place
+		// Anonymous: use env-based S3 credentials for object-browser-only (custom S3-compatible storage)
 		if token == "Anonymous" {
+			accessKey := getConsoleAccessKey()
+			secretKey := getConsoleSecretKey()
+			if accessKey != "" && secretKey != "" {
+				return &models.Principal{
+					STSAccessKeyID:     accessKey,
+					STSSecretAccessKey: secretKey,
+					STSSessionToken:    "",
+					AccountAccessKey:   accessKey,
+					Ob:                 true, // object-browser-only
+					Hm:                 true, // hide menu
+				}, nil
+			}
 			return &models.Principal{}, nil
 		}
+		// Validate session token (JWT from login)
 		claims, err := auth.ParseClaimsFromToken(token)
 		if err != nil {
 			api.Logger("Unable to validate the session token %s: %v", token, err)

@@ -150,6 +150,27 @@ Now start the console service.
 
 By default `console` runs on port `9090` this can be changed with `--port` of your choice.
 
+### Using with custom S3-compatible storage (no login)
+
+To use the UI only as an object browser against your own S3-compatible backend (put/get/delete objects, list buckets), without MinIO login or session:
+
+1. Set the S3 endpoint and static credentials via environment variables:
+
+```sh
+export CONSOLE_MINIO_SERVER=https://your-s3-endpoint.example.com
+export CONSOLE_ACCESS_KEY=your_access_key
+export CONSOLE_SECRET_KEY=your_secret_key
+# Many S3-compatible backends (e.g. AWS, DigitalOcean Spaces) require a region for CreateBucket; default is us-east-1
+export CONSOLE_MINIO_REGION=us-east-1
+# Optional: salt/passphrase are not required for this mode
+export CONSOLE_PBKDF_PASSPHRASE=SECRET
+export CONSOLE_PBKDF_SALT=SECRET
+```
+
+2. Start the console: `./console server`
+
+3. Open the app in the browser. No login is required; the UI will use the configured credentials and show the object browser (buckets and objects) with put, get, and delete support.
+
 ## Start Console service with TLS:
 
 Copy your `public.crt` and `private.key` to `~/.console/certs`, then:

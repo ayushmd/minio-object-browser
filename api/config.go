@@ -98,6 +98,16 @@ func getMinIOServer() string {
 	return strings.TrimSpace(env.Get(ConsoleMinIOServer, "http://localhost:9000"))
 }
 
+// getConsoleAccessKey returns S3 access key from env (for anonymous/object-browser-only mode with custom S3)
+func getConsoleAccessKey() string {
+	return strings.TrimSpace(env.Get(ConsoleAccessKey, ""))
+}
+
+// getConsoleSecretKey returns S3 secret key from env (for anonymous/object-browser-only mode with custom S3)
+func getConsoleSecretKey() string {
+	return strings.TrimSpace(env.Get(ConsoleSecretKey, ""))
+}
+
 func GetMinIORegion() string {
 	return strings.TrimSpace(env.Get(ConsoleMinIORegion, ""))
 }

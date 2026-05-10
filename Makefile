@@ -10,6 +10,14 @@ NODE_VERSION := $(shell cat .nvmrc)
 
 default: console
 
+run:
+	@export CONSOLE_PBKDF_PASSPHRASE=SECRET
+	@export CONSOLE_PBKDF_SALT=SECRET
+	@export CONSOLE_MINIO_SERVER=http://127.0.0.1:8000
+	@export CONSOLE_ACCESS_KEY=minioadmin
+	@export CONSOLE_SECRET_KEY=minioadmin
+	@./console server
+
 .PHONY: console
 console:
 	@echo "Building Console binary to './console'"

@@ -98,11 +98,16 @@ const DeleteObject = ({
           })
           .then(onDelSuccess)
           .catch((err) => {
+            const msg = err?.message || err?.statusText || "Unknown error";
+            const suggestWorm =
+              retentionConfig &&
+              (err?.response?.status === 403 ||
+                /retention|WORM|locked|governance/i.test(msg));
             dispatch(
               setErrorSnackMessage({
-                errorMessage: `Could not delete object. ${err.statusText}. ${
-                  retentionConfig
-                    ? "Please check retention mode and if object is WORM protected."
+                errorMessage: `Could not delete object. ${msg}.${
+                  suggestWorm
+                    ? " Please check retention mode and if object is WORM protected."
                     : ""
                 }`,
                 detailedError: "",

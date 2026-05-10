@@ -257,6 +257,19 @@ func ErrorWithContext(ctx context.Context, err ...interface{}) *CodedAPIError {
 				errorCode = 400
 				errorMessage = "Bucket already exists"
 			}
+			// Use actual S3/minio error message for API responses so the UI shows the real failure reason
+			if minioErr := minio.ToErrorResponse(err1); minioErr.Code != "" {
+				errorMessage = minioErr.Message
+				if errorMessage == "" {
+					errorMessage = err1.Error()
+				}
+				if minioErr.Code == "NoSuchBucket" {
+					errorCode = 404
+				}
+				if minioErr.Code == "InvalidBucketName" || minioErr.Code == "InvalidBucketState" {
+					errorCode = 400
+				}
+			}
 
 			LogError("ErrorWithContext:%v", err...)
 			LogIf(ctx, err1, err...)

@@ -51,15 +51,24 @@ const ListBuckets = () => {
     if (loadingBuckets) {
       const fetchRecords = () => {
         dispatch(setBucketLoadListing(true));
-        api.buckets.listBuckets().then((res) => {
-          if (res.data) {
+        api.buckets
+          .listBuckets()
+          .then((res) => {
+            if (res.data) {
+              setRecords(res.data.buckets || []);
+            } else if (res.error) {
+              dispatch(setErrorSnackMessage(errorToHandler(res.error)));
+              setRecords([]);
+            } else {
+              setRecords([]);
+            }
             dispatch(setBucketLoadListing(false));
-            setRecords(res.data.buckets || []);
-          } else if (res.error) {
+          })
+          .catch((err) => {
+            dispatch(setErrorSnackMessage(errorToHandler(err)));
+            setRecords([]);
             dispatch(setBucketLoadListing(false));
-            dispatch(setErrorSnackMessage(errorToHandler(res.error)));
-          }
-        });
+          });
       };
       fetchRecords();
     }
@@ -83,7 +92,7 @@ const ListBuckets = () => {
 
   return (
     <Fragment>
-      {!loadingBuckets && records.length !== 0 && (
+      {!loadingBuckets && (
         <Fragment>
           <Box
             sx={{
@@ -128,29 +137,48 @@ const ListBuckets = () => {
                 />
               </Box>
             )}
-            {filteredRecords.length === 0 &&
-              filterBuckets !== "" &&
-              sidebarOpen && (
-                <Box
-                  sx={{
-                    "& .helpbox-container": {
-                      backgroundColor: "transparent",
-                      color: get(theme, "menu.vertical.textColor", "#FFF"),
-                      border: 0,
-                    },
-                  }}
-                >
-                  <HelpBox
-                    iconComponent={<BucketsIcon />}
-                    title={"No Results"}
-                    help={
-                      <Box sx={{ textAlign: "center" }}>
-                        No buckets match the filtering condition
-                      </Box>
-                    }
-                  />
-                </Box>
-              )}
+            {filteredRecords.length === 0 && filterBuckets !== "" && sidebarOpen && (
+              <Box
+                sx={{
+                  "& .helpbox-container": {
+                    backgroundColor: "transparent",
+                    color: get(theme, "menu.vertical.textColor", "#FFF"),
+                    border: 0,
+                  },
+                }}
+              >
+                <HelpBox
+                  iconComponent={<BucketsIcon />}
+                  title={"No Results"}
+                  help={
+                    <Box sx={{ textAlign: "center" }}>
+                      No buckets match the filtering condition
+                    </Box>
+                  }
+                />
+              </Box>
+            )}
+            {filteredRecords.length === 0 && filterBuckets === "" && (
+              <Box
+                sx={{
+                  "& .helpbox-container": {
+                    backgroundColor: "transparent",
+                    color: get(theme, "menu.vertical.textColor", "#FFF"),
+                    border: 0,
+                  },
+                }}
+              >
+                <HelpBox
+                  iconComponent={<BucketsIcon />}
+                  title={"No buckets"}
+                  help={
+                    <Box sx={{ textAlign: "center" }}>
+                      Use "Create Bucket" above to add a bucket.
+                    </Box>
+                  }
+                />
+              </Box>
+            )}
           </Box>
           <MenuDivider />
         </Fragment>

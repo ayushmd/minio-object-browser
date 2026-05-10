@@ -231,7 +231,31 @@ func getAccountBuckets(ctx context.Context, client MinioAdmin) ([]*models.Bucket
 	return bucketInfos, nil
 }
 
-// getListBucketsResponse performs listBuckets() and serializes it to the handler's output
+// listBucketsViaS3 returns buckets using the S3 ListBuckets API (for S3-compatible backends without MinIO Admin API).
+func listBucketsViaS3(ctx context.Context, session *models.Principal, clientIP string) ([]*models.Bucket, error) {
+	mClient, err := newMinioClient(session, clientIP)
+	if err != nil {
+		return nil, err
+	}
+	client := minioClient{client: mClient}
+	infos, err := client.listBucketsWithContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]*models.Bucket, 0, len(infos))
+	for _, b := range infos {
+		out = append(out, &models.Bucket{
+			Name:         swag.String(b.Name),
+			CreationDate: b.CreationDate.Format(time.RFC3339),
+			Details:      &models.BucketDetails{Quota: nil},
+			RwAccess:     &models.BucketRwAccess{Read: true, Write: true},
+		})
+	}
+	return out, nil
+}
+
+// getListBucketsResponse performs listBuckets() and serializes it to the handler's output.
+// It tries MinIO Admin AccountInfo first; if that fails (e.g. S3-only backend), falls back to S3 ListBuckets.
 func getListBucketsResponse(session *models.Principal, params bucketApi.ListBucketsParams) (*models.ListBucketsResponse, *CodedAPIError) {
 	ctx, cancel := context.WithCancel(params.HTTPRequest.Context())
 	defer cancel()
@@ -240,15 +264,16 @@ func getListBucketsResponse(session *models.Principal, params bucketApi.ListBuck
 	if err != nil {
 		return nil, ErrorWithContext(ctx, err)
 	}
-	// create a minioClient interface implementation
-	// defining the client to be used
 	adminClient := AdminClient{Client: mAdmin}
 	buckets, err := getAccountBuckets(ctx, adminClient)
 	if err != nil {
-		return nil, ErrorWithContext(ctx, err)
+		// Fallback to S3 ListBuckets for S3-compatible backends that do not implement MinIO Admin API.
+		buckets, err = listBucketsViaS3(ctx, session, getClientIP(params.HTTPRequest))
+		if err != nil {
+			return nil, ErrorWithContext(ctx, err)
+		}
 	}
 
-	// serialize output
 	listBucketsResponse := &models.ListBucketsResponse{
 		Buckets: buckets,
 		Total:   int64(len(buckets)),
@@ -258,8 +283,12 @@ func getListBucketsResponse(session *models.Principal, params bucketApi.ListBuck
 
 // makeBucket creates a bucket for an specific minio client
 func makeBucket(ctx context.Context, client MinioClient, bucketName string, objectLocking bool) error {
-	// creates a new bucket with bucketName with a context to control cancellations and timeouts.
-	return client.makeBucketWithContext(ctx, bucketName, "", objectLocking)
+	// Region required by many S3-compatible backends (e.g. AWS, DigitalOcean). Default to us-east-1 when not set.
+	region := GetMinIORegion()
+	if region == "" {
+		region = "us-east-1"
+	}
+	return client.makeBucketWithContext(ctx, bucketName, region, objectLocking)
 }
 
 // getMakeBucketResponse performs makeBucket() to create a bucket with its access policy

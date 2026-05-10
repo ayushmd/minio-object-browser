@@ -53,11 +53,9 @@ const OBBrowserMain = () => {
         api.buckets
           .listBuckets()
           .then((res) => {
+            setLoading(false);
             if (res.data) {
-              setLoading(false);
-
               const data = res.data.buckets || [];
-
               if (data.length >= 1) {
                 navigate(`/browser/${data[0].name}`);
               }

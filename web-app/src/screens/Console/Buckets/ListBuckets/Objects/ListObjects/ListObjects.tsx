@@ -88,6 +88,7 @@ import {
   setLoadingVersions,
   setNewObject,
   setObjectDetailsView,
+  setRecords,
   setPreviewOpen,
   setReloadObjectsList,
   setSelectedObjects,
@@ -462,6 +463,32 @@ const ListObjects = () => {
 
   const uploadObject = useCallback(
     (files: File[], folderPath: string): void => {
+      const refreshObjectsAfterUpload = () => {
+        api.buckets
+          .listObjects(
+            bucketName,
+            {
+              prefix: simplePath || "",
+              recursive: false,
+              with_versions: isVersioningApplied,
+              with_metadata: false,
+              limit: 1000,
+            },
+            {
+              headers: {
+                "Cache-Control": "no-cache",
+                Pragma: "no-cache",
+              },
+            },
+          )
+          .then((res) => {
+            dispatch(setRecords(res.data?.objects || []));
+          })
+          .catch(() => {
+            // Keep existing fallback behavior through websocket-triggered reload.
+          });
+      };
+
       let pathPrefix = "";
       if (simplePath) {
         pathPrefix = simplePath.endsWith("/") ? simplePath : simplePath + "/";
@@ -665,6 +692,7 @@ const ListObjects = () => {
             };
             dispatch(setErrorSnackMessage(err));
           }
+          refreshObjectsAfterUpload();
           // We force objects list reload after all promises were handled
           dispatch(setReloadObjectsList(true));
         });
@@ -672,7 +700,7 @@ const ListObjects = () => {
 
       upload(files, bucketName, pathPrefix, folderPath);
     },
-    [bucketName, dispatch, simplePath, anonymousMode],
+    [bucketName, dispatch, simplePath, anonymousMode, isVersioningApplied],
   );
 
   const onDrop = useCallback(

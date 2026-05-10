@@ -19,8 +19,10 @@ package api
 // list of all console environment constants
 const (
 	// Constants for common configuration
-	ConsoleMinIOServer = "CONSOLE_MINIO_SERVER"
-	ConsoleMinIORegion = "CONSOLE_MINIO_REGION"
+	ConsoleMinIOServer  = "CONSOLE_MINIO_SERVER"
+	ConsoleMinIORegion  = "CONSOLE_MINIO_REGION"
+	ConsoleAccessKey    = "CONSOLE_ACCESS_KEY"
+	ConsoleSecretKey    = "CONSOLE_SECRET_KEY"
 	ConsoleHostname    = "CONSOLE_HOSTNAME"
 	ConsolePort        = "CONSOLE_PORT"
 	ConsoleTLSPort     = "CONSOLE_TLS_PORT"

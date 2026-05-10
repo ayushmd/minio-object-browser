@@ -425,13 +425,9 @@ func getDownloadObjectResponse(session *models.Principal, params objectApi.Downl
 			return
 		}
 
-		// if we are getting a Range Request (video) handle that specially
-		ranges, err := parseRange(params.HTTPRequest.Header.Get("Range"), stat.Size)
-		if err != nil {
-			fmtError := ErrorWithContext(ctx, fmt.Errorf("unable to parse range header input %s: %v", params.HTTPRequest.Header.Get("Range"), err))
-			http.Error(rw, fmtError.APIError.DetailedMessage, http.StatusInternalServerError)
-			return
-		}
+		// Direct GET: always stream the full object with 200 + Content-Length. Do not honor Range.
+		// This avoids chunked/range handling that causes network errors with backends that only
+		// support simple GET (no Range, no Transfer-Encoding: chunked).
 		contentType := stat.ContentType
 		rw.Header().Set("X-XSS-Protection", "1; mode=block")
 
@@ -451,26 +447,8 @@ func getDownloadObjectResponse(session *models.Principal, params objectApi.Downl
 			}
 		}
 		rw.Header().Set("Content-Type", contentType)
-		length := stat.Size
-		if len(ranges) > 0 {
-			start := ranges[0].Start
-			length = ranges[0].Length
-
-			_, err = resp.Seek(start, io.SeekStart)
-			if err != nil {
-				fmtError := ErrorWithContext(ctx, fmt.Errorf("unable to seek at offset %d: %v", start, err))
-				http.Error(rw, fmtError.APIError.DetailedMessage, http.StatusInternalServerError)
-				return
-			}
-
-			rw.Header().Set("Accept-Ranges", "bytes")
-			rw.Header().Set("Access-Control-Allow-Origin", "*")
-			rw.Header().Set("Content-Range", getRange(start, start+length-1, stat.Size))
-			rw.WriteHeader(http.StatusPartialContent)
-		}
-
-		rw.Header().Set("Content-Length", fmt.Sprintf("%d", length))
-		_, err = io.Copy(rw, io.LimitReader(resp, length))
+		rw.Header().Set("Content-Length", fmt.Sprintf("%d", stat.Size))
+		_, err = io.Copy(rw, io.LimitReader(resp, stat.Size))
 		if err != nil {
 			ErrorWithContext(ctx, fmt.Errorf("unable to write all data to client: %v", err))
 			// You can't change headers after you already started writing the body.
@@ -705,17 +683,20 @@ func getMultipleFilesDownloadResponse(session *models.Principal, params objectAp
 	}), nil
 }
 
+// deleteSingleObjectWithMinio deletes one object using minio-go RemoveObject (plain S3 DELETE).
+// Use this for S3-compatible backends that do not support retention/legal hold APIs used by mc.
+func deleteSingleObjectWithMinio(ctx context.Context, mClient *minio.Client, bucket, object, versionID string) error {
+	opts := minio.RemoveObjectOptions{}
+	if versionID != "" {
+		opts.VersionID = versionID
+	}
+	return mClient.RemoveObject(ctx, bucket, object, opts)
+}
+
 // getDeleteObjectResponse returns whether there was an error on deletion of object
 func getDeleteObjectResponse(session *models.Principal, params objectApi.DeleteObjectParams) *CodedAPIError {
 	ctx, cancel := context.WithCancel(params.HTTPRequest.Context())
 	defer cancel()
-	s3Client, err := newS3BucketClient(session, params.BucketName, params.Prefix, getClientIP(params.HTTPRequest))
-	if err != nil {
-		return ErrorWithContext(ctx, err)
-	}
-	// create a mc S3Client interface implementation
-	// defining the client to be used
-	mcClient := mcClient{client: s3Client}
 	var rec bool
 	var version string
 	var allVersions bool
@@ -742,6 +723,24 @@ func getDeleteObjectResponse(session *models.Principal, params objectApi.DeleteO
 		return ErrorWithContext(ctx, err)
 	}
 
+	// Use plain S3 DeleteObject (minio-go) for single-object delete so backends without
+	// retention/WORM APIs (e.g. S3-compatible) do not get "Internal Server Error".
+	if !rec && !allVersions && !nonCurrentVersions {
+		mClient, err := newMinioClient(session, getClientIP(params.HTTPRequest))
+		if err != nil {
+			return ErrorWithContext(ctx, err)
+		}
+		if err := deleteSingleObjectWithMinio(ctx, mClient, params.BucketName, params.Prefix, version); err != nil {
+			return ErrorWithContext(ctx, err)
+		}
+		return nil
+	}
+
+	s3Client, err := newS3BucketClient(session, params.BucketName, params.Prefix, getClientIP(params.HTTPRequest))
+	if err != nil {
+		return ErrorWithContext(ctx, err)
+	}
+	mcClient := mcClient{client: s3Client}
 	err = deleteObjects(ctx, mcClient, params.BucketName, params.Prefix, version, rec, allVersions, nonCurrentVersions, bypass)
 	if err != nil {
 		return ErrorWithContext(ctx, err)
@@ -762,20 +761,30 @@ func getDeleteMultiplePathsResponse(session *models.Principal, params objectApi.
 	if params.Bypass != nil {
 		bypass = *params.Bypass
 	}
+	clientIP := getClientIP(params.HTTPRequest)
 	for i := 0; i < len(params.Files); i++ {
 		if params.Files[i].VersionID != "" {
 			version = params.Files[i].VersionID
 		}
-		prefix := params.Files[i].Path
-		s3Client, err := newS3BucketClient(session, params.BucketName, prefix, getClientIP(params.HTTPRequest))
+		path := params.Files[i].Path
+		rec := params.Files[i].Recursive
+		// Use plain S3 DeleteObject for single-object deletes (avoids mc retention/WORM APIs).
+		if !rec && !allVersions {
+			mClient, err := newMinioClient(session, clientIP)
+			if err != nil {
+				return ErrorWithContext(ctx, err)
+			}
+			if err := deleteSingleObjectWithMinio(ctx, mClient, params.BucketName, path, version); err != nil {
+				return ErrorWithContext(ctx, err)
+			}
+			continue
+		}
+		s3Client, err := newS3BucketClient(session, params.BucketName, path, clientIP)
 		if err != nil {
 			return ErrorWithContext(ctx, err)
 		}
-		// create a mc S3Client interface implementation
-		// defining the client to be used
 		mcClient := mcClient{client: s3Client}
-		err = deleteObjects(ctx, mcClient, params.BucketName, params.Files[i].Path, version, params.Files[i].Recursive, allVersions, false, bypass)
-		if err != nil {
+		if err := deleteObjects(ctx, mcClient, params.BucketName, path, version, rec, allVersions, false, bypass); err != nil {
 			return ErrorWithContext(ctx, err)
 		}
 	}
@@ -963,8 +972,9 @@ func uploadFiles(ctx context.Context, client MinioClient, params objectApi.PostB
 		}
 		objectName := prefix // prefix will have complete object path e.g: /test-prefix/test-object.txt
 		_, err = client.putObject(ctx, params.BucketName, objectName, p, size, minio.PutObjectOptions{
-			ContentType:      contentType,
-			DisableMultipart: true, // Do not upload as multipart stream for console uploader.
+			ContentType:          contentType,
+			DisableMultipart:     true, // Do not upload as multipart stream for console uploader.
+			DisableContentSha256: true, // Use Content-Length body instead of aws-chunked encoding so S3-compatible backends that don't decode chunk signatures store only the file bytes.
 		})
 		if err != nil {
 			return err

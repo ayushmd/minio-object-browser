@@ -44,7 +44,7 @@ type Conditions struct {
 func registerSessionHandlers(api *operations.ConsoleAPI) {
 	// session check
 	api.AuthSessionCheckHandler = authApi.SessionCheckHandlerFunc(func(params authApi.SessionCheckParams, session *models.Principal) middleware.Responder {
-		sessionResp, err := getSessionResponse(params.HTTPRequest.Context(), session)
+		sessionResp, _ := getSessionResponse(params.HTTPRequest.Context(), session)
 		// if err != nil {
 		// 	return authApi.NewSessionCheckDefault(err.Code).WithPayload(err.APIError)
 		// }
@@ -62,6 +62,38 @@ func getClaimsFromToken(sessionToken string) (map[string]interface{}, error) {
 	return claims, nil
 }
 
+// getMinimalSessionResponse returns a session response for env-based S3 credentials (no MinIO admin/STS).
+// Used when CONSOLE_ACCESS_KEY/CONSOLE_SECRET_KEY are set for custom S3-compatible storage.
+func getMinimalSessionResponse(session *models.Principal) (*models.SessionResponse, *CodedAPIError) {
+	if session == nil {
+		return nil, ErrorWithContext(context.Background(), ErrInvalidSession)
+	}
+	var envConstants models.EnvironmentConstants
+	envConstants.MaxConcurrentUploads = getMaxConcurrentUploadsLimit()
+	envConstants.MaxConcurrentDownloads = getMaxConcurrentDownloadsLimit()
+	// Full S3 access for object browser (list buckets, get/put/delete objects)
+	permissions := map[string][]string{
+		"arn:aws:s3:::*":    {"s3:*"},
+		ConsoleResourceName: {"s3:*"},
+	}
+	features := getListOfEnabledFeatures(session)
+	if len(features) == 0 {
+		features = []string{"object-browser-only"}
+		// features = []string{}
+	}
+	return &models.SessionResponse{
+		Features:        features,
+		Status:          models.SessionResponseStatusOk,
+		Operator:        false,
+		DistributedMode: false,
+		Permissions:     permissions,
+		AllowResources:  []*models.PermissionResource{},
+		CustomStyles:    session.CustomStyleOb,
+		EnvConstants:    &envConstants,
+		ServerEndPoint:  getMinIOServer(),
+	}, nil
+}
+
 // getSessionResponse parse the token of the current session and returns a list of allowed actions to render in the UI
 func getSessionResponse(ctx context.Context, session *models.Principal) (*models.SessionResponse, *CodedAPIError) {
 	ctx, cancel := context.WithCancel(ctx)
@@ -70,6 +102,10 @@ func getSessionResponse(ctx context.Context, session *models.Principal) (*models
 	// serialize output
 	if session == nil {
 		return nil, ErrorWithContext(ctx, ErrInvalidSession)
+	}
+	// Env-based credentials (no JWT): return minimal session without MinIO admin API
+	if session.STSSessionToken == "" && session.STSAccessKeyID != "" && session.STSSecretAccessKey != "" {
+		return getMinimalSessionResponse(session)
 	}
 	tokenClaims, _ := getClaimsFromToken(session.STSSessionToken)
 	// initialize admin client

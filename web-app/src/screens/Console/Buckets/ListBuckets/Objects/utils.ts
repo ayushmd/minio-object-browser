@@ -82,8 +82,6 @@ export const download = (
   toastCallback: () => void,
 ) => {
   let basename = document.baseURI.replace(window.location.origin, "");
-  const state = store.getState();
-  const anonymousMode = state.system.anonymousMode;
 
   let path = `${
     window.location.origin
@@ -96,76 +94,10 @@ export const download = (
     path = path.concat(`&version_id=${versionID}`);
   }
 
-  // If file is greater than 5GiB then we force browser download, if not then we use HTTP Request for Object Manager
-  if (fileSize > 5368709120) {
-    return new BrowserDownload(path, id, completeCallback, toastCallback);
-  }
-
-  let req = new XMLHttpRequest();
-  req.open("GET", path, true);
-  if (anonymousMode) {
-    req.setRequestHeader("X-Anonymous", "1");
-  }
-  req.addEventListener(
-    "progress",
-    function (evt) {
-      let percentComplete = Math.round((evt.loaded / fileSize) * 100);
-      if (progressCallback) {
-        progressCallback(percentComplete);
-      }
-    },
-    false,
-  );
-
-  req.responseType = "blob";
-  req.onreadystatechange = () => {
-    if (req.readyState === XMLHttpRequest.DONE) {
-      // Ensure object was downloaded fully, if it's a folder we don't get the fileSize
-      let completeDownload =
-        isFolder(objectPath) || req.response.size === fileSize;
-
-      if (req.status === StatusCodes.OK && completeDownload) {
-        const rspHeader = req.getResponseHeader("Content-Disposition");
-
-        let filename = "download";
-        if (rspHeader) {
-          let rspHeaderDecoded = decodeURIComponent(rspHeader);
-          filename = rspHeaderDecoded.split('"')[1];
-        }
-
-        if (completeCallback) {
-          completeCallback();
-        }
-
-        removeTrace(id);
-
-        downloadWithLink(window.URL.createObjectURL(req.response), filename);
-      } else {
-        if (req.getResponseHeader("Content-Type") === "application/json") {
-          const rspBody: { detailedMessage?: string } = JSON.parse(
-            req.response,
-          );
-          if (rspBody.detailedMessage) {
-            errorCallback(rspBody.detailedMessage);
-            return;
-          }
-        }
-        errorCallback(`Unexpected response, download incomplete.`);
-      }
-    }
-  };
-  req.onerror = () => {
-    if (errorCallback) {
-      errorCallback("A network error occurred.");
-    }
-  };
-  req.onabort = () => {
-    if (abortCallback) {
-      abortCallback();
-    }
-  };
-
-  return req;
+  // Always use direct browser download (no XHR) to avoid network errors, timeouts and blob
+  // memory limits with backends that only support simple GET. The browser handles the GET
+  // and saves the file natively.
+  return new BrowserDownload(path, id, completeCallback, toastCallback);
 };
 
 class BrowserDownload {
